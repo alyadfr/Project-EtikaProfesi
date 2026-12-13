@@ -1,6 +1,6 @@
-﻿# FlowBus
+# FlowBus
 
-FlowBus adalah game simulasi naik bus listrik di Medan. Pemain naik K6, transit di Lapangan Merdeka, lalu naik K5 lewat Pintu 3 menuju Tembung.
+FlowBus adalah game simulasi naik bus listrik di Medan. Bus pertama dan kedua (K1–K5) serta nomor pintu diacak tiap permainan. Pemain naik bus pertama, transit di Lapangan Merdeka, lalu naik bus kedua menuju tujuannya.
 
 ## Menjalankan proyek
 
@@ -36,3 +36,19 @@ Tombol **Jeda** atau Escape menghentikan permainan. Sesi bisa dilanjutkan dari b
 | `src/assets` dan `public` | Ilustrasi, peta, dan sprite |
 
 Ilustrasi mengacu pada desain FlowBus. Bus dan kabin disiapkan sebagai gambar terpisah untuk animasi. Sprite asli tersimpan di `public/sprites-flowbus.png`.
+
+## Koridor K1–K5 dan peta
+
+| Kode | Rute | Warna |
+| --- | --- | --- |
+| K1 | Amplas - Pinang Baris | Merah |
+| K2 | JCTY Plaza Medan Fair | Biru |
+| K3 | Belawan | Kuning |
+| K4 | Tuntungan | Hijau |
+| K5 | Tembung | Abu-abu |
+
+Data jalur ada di `src/game/routes.js`, peta di `src/components/RouteMap.jsx`.
+
+## Suara
+
+File ada di `public/sounds/`: `home.mp3` (beranda dan pilih karakter), `play.mp3` (saat bermain), `win.mp3`, `lose.mp3`. Isinya placeholder buatan `tools/make-sounds.py`; ganti dengan musikmu dan pakai nama file yang sama. Tombol 🔊 mematikan suara.

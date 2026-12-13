@@ -1,4 +1,6 @@
-﻿export const characters = [
+import { TRANSFER, createTrip, defaultTrip, validTrip } from './routes.js'
+
+export const characters = [
   { id: 'carmen', name: 'Carmen' },
   { id: 'jaemin', name: 'Jaemin' },
   { id: 'keonho', name: 'Keonho' },
@@ -19,12 +21,7 @@ export const scenes = {
 
 export const scenario = {
   id: 'medan-v4',
-  firstBus: 'K6',
-  secondBus: 'K5',
-  transfer: 'Lapangan Merdeka',
-  destination: 'Tembung',
-  firstDoor: 1,
-  secondDoor: 3,
+  transfer: TRANSFER,
   boardingX: 62,
   queueCount: 3,
   maxScore: 100,
@@ -99,10 +96,10 @@ function enter(session, phase, status, details) {
   return status ? step(next, status, details) : next
 }
 
-export function createSession(characterId, id, now) {
+export function createSession(characterId, id, now, trip = createTrip()) {
   if (!getCharacter(characterId)) return null
   return enter({
-    id, characterId, scenarioId: scenario.id, schemaVersion: 2, revision: 0,
+    id, characterId, trip, scenarioId: scenario.id, schemaVersion: 3, revision: 0,
     paused: false, events: {}, activeMs: 0,
     createdAt: now, updatedAt: now, completedAt: null,
   }, 'startStop', 'waitingBus', { ...spawn.startStop })
@@ -211,12 +208,12 @@ export function applyAction(session, action, elapsed, now) {
     }
     case 'board':
       if (status === 'boarding') return { session }
-      if (next.phase === 'startStop' && action.door === scenario.firstDoor) {
+      if (next.phase === 'startStop' && action.door === next.trip.firstDoor) {
         if (status !== 'busReady' || progress.x < scenario.boardingX) {
           mistake('boardFirstEarly')
           break
         }
-      } else if (next.phase === 'queueSecond' && action.door === scenario.secondDoor) {
+      } else if (next.phase === 'queueSecond' && action.door === next.trip.secondDoor) {
         if (['waitingBus', 'arrivingBus'].includes(status)) return { session, message: 'Tunggu sampai K5 berhenti di halte.' }
         if (status === 'notJoined') return { session, message: 'Pilih Antre untuk masuk ke barisan.' }
         if (status !== 'ready') {
@@ -295,17 +292,18 @@ function validProgress(phase, progress) {
 }
 
 export function upgradeSession(session) {
+  if (session?.schemaVersion === 2) return { ...session, schemaVersion: 3, trip: defaultTrip }
   if (session?.schemaVersion !== 1) return session
   let progress = session.progress
   if (!progress && arrivalScenes.has(session.phase)) progress = { status: 'outside', leftMs: 0 }
   const limit = motionLength(session.phase, progress?.status)
   if (limit && progress.leftMs > limit) progress = { ...progress, leftMs: limit }
-  return { ...session, schemaVersion: 2, progress }
+  return { ...session, schemaVersion: 3, trip: defaultTrip, progress }
 }
 
 export function validateSession(session) {
   if (!session || typeof session.id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(session.id) ||
-      session.scenarioId !== scenario.id || session.schemaVersion !== 2 || !getCharacter(session.characterId) ||
+      session.scenarioId !== scenario.id || session.schemaVersion !== 3 || !validTrip(session.trip) || !getCharacter(session.characterId) ||
       !Object.hasOwn(scenes, session.phase) || typeof session.paused !== 'boolean' ||
       !Number.isSafeInteger(session.revision) || session.revision < 0 ||
       !Number.isSafeInteger(session.activeMs) || session.activeMs < 0 ||

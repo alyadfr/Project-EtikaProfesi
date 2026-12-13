@@ -5,11 +5,12 @@ import { CabinScene, CharacterScene, HomeScene, ResultScene, RouteStrip, StreetS
 import { useGame } from './game/useGame.js'
 import Dialog from './components/Dialog.jsx'
 import { getInstruction, getStageAction, popups } from './game/instructions.js'
+import { isMuted, pauseMusic, playMusic, playResult, resumeMusic, setMuted } from './game/sound.js'
 import './App.css'
 
 function GameScene({ session, walking, direction, dispatch }) {
   if (isRide(session.phase)) return <CabinScene session={session} onRing={() => dispatch({ type: 'bell' })} />
-  if (session.phase === 'transfer') return <TransferScene />
+  if (session.phase === 'transfer') return <TransferScene session={session} />
   if (session.phase === 'result') return <ResultScene session={session} />
   return <StreetScene session={session} walking={walking} direction={direction} onAction={dispatch} />
 }
@@ -42,6 +43,32 @@ function App() {
   const cabin = isRide(phase)
   const mistakes = screen === 'playing' && session ? getMistakes(session) : []
   const busyAction = busy || Boolean(preparing)
+  const [muted, setMutedState] = useState(isMuted)
+  const paused = Boolean(active?.paused)
+  const lost = Boolean(session) && phase === 'result' && isLost(session)
+
+  // Suara: home + pilih karakter = 'home', main = 'play', hasil = menang / kalah.
+  useEffect(() => {
+    if (!ready) return
+    if (screen === 'home' || screen === 'characters') playMusic('home')
+    else if (screen === 'playing') playMusic('play')
+    else if (screen === 'result') playResult(lost ? 'lose' : 'win')
+  }, [screen, ready, lost])
+  useEffect(() => {
+    if (screen !== 'playing') return
+    if (paused) pauseMusic()
+    else resumeMusic()
+  }, [paused, screen])
+
+  const soundButton = (
+    <button type="button" className={'sound-toggle' + (session ? ' sound-toggle--inline' : '')}
+      aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} aria-pressed={muted} onClick={toggleSound}>{muted ? '🔇' : '🔊'}</button>
+  )
+
+  function toggleSound() {
+    setMuted(!muted)
+    setMutedState(!muted)
+  }
 
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [screen, phase])
   useEffect(() => {
@@ -116,12 +143,13 @@ function App() {
               <header className="game-hud">
                 <h1 id="stage-title" tabIndex={-1} ref={heading}>{scenes[phase].number}. {title}</h1>
                 <div className="hud-actions">
+                  {soundButton}
                   <span className="score"><span aria-hidden="true">★</span> Skor: {getScore(session)}</span>
                   {screen === 'playing' && <button type="button" className="pause-button" aria-label="Jeda" onClick={() => dispatch({ type: 'pause' })}><span aria-hidden="true" /></button>}
                 </div>
               </header>
               <GameScene session={session} walking={movement.walking} direction={movement.direction} dispatch={dispatch} />
-              {!cabin && !['result', 'transfer'].includes(phase) && <RouteStrip phase={phase} />}
+              {!cabin && !['result', 'transfer'].includes(phase) && <RouteStrip phase={phase} trip={session.trip} />}
             </>
           ) : (
             <>
@@ -175,13 +203,14 @@ function App() {
         )}
         {screen === 'result' && (
           <div className="control-dock control-dock--result">
-            <p className="result-caption">{isLost(session) ? 'Ayo coba lagi dengan lebih tertib.' : 'K6 → Lapangan Merdeka → K5 → Tembung'}</p>
+            <p className="result-caption">{isLost(session) ? 'Ayo coba lagi dengan lebih tertib.' : session.trip.firstBus + ' → Lapangan Merdeka → ' + session.trip.secondBus + ' → ' + session.trip.destination}</p>
             <div className="action-row">
               <button className="game-button" type="button" onClick={chooseCharacter}>Main Lagi</button>
               <button className="game-button game-button--muted" type="button" onClick={() => show('home')}>Beranda</button>
             </div>
           </div>
         )}
+        {!session && soundButton}
         {(preparing || assetMessage || (screen === 'home' && (state.message || invalid))) && (
           <p className="load-notice" role="status">
             {preparing || assetMessage || state.message || 'Sesi lama tidak dapat dilanjutkan. Kamu bisa memulai perjalanan baru.'}
@@ -193,11 +222,11 @@ function App() {
         <Dialog title="Petunjuk Perjalanan" onClose={() => setDialog('')}>
           <ol className="help-steps">
             <li>Modal skormu 100. Menyerobot −25, salah tekan bel −20, setiap kali. Skor 0 berarti kalah.</li>
-            <li>Pilih karakter. Gunakan tombol panah ke pintu depan ketika K6 berhenti di Halte Awal.</li>
-            <li>Tunggu sampai bus mendekati Lapangan Merdeka, tekan bel, lalu turun setelah pintu terbuka.</li>
-            <li>Baca informasi transit. Tunggu K5 merapat, lalu pilih <strong>Antre</strong>.</li>
-            <li>Jangan melewati penumpang yang antre. Biarkan mereka masuk lebih dulu. Naik lewat Pintu 3 ketika tiba giliranmu.</li>
-            <li>Tekan bel menjelang Tembung, turun dengan tertib, lalu lihat penilaian.</li>
+            <li>Pilih karakter. Bus pertama dan bus kedua (K1–K5) diacak tiap permainan. Gunakan tombol panah ke pintu bus yang tertulis ketika bus berhenti.</li>
+            <li>Pantau kepala bus di peta. Tunggu sampai bus mendekati Lapangan Merdeka, tekan bel, lalu turun setelah pintu terbuka.</li>
+            <li>Baca informasi transit (K, tujuan, dan nomor pintu). Tunggu bus kedua merapat, lalu pilih <strong>Antre</strong>.</li>
+            <li>Jangan melewati penumpang yang antre. Biarkan mereka masuk lebih dulu. Naik lewat pintu yang ditentukan ketika tiba giliranmu.</li>
+            <li>Tekan bel menjelang halte tujuan, turun dengan tertib, lalu lihat penilaian.</li>
           </ol>
           <div className="action-row"><button className="game-button" type="button" onClick={() => setDialog('')}>Tutup</button></div>
         </Dialog>

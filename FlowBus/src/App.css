@@ -164,14 +164,14 @@
   width: 9.6%;
   height: 57.3%;
   clip-path: polygon(0 0, 100% 4%, 100% 90%, 0 100%);
-  background: linear-gradient(90deg, #13254c, #1c2c52 82%, #83b3ea 83%);
+  background: linear-gradient(90deg, #14171f, #232733 82%, #d5d9e2 83%);
   opacity: 0;
   transform: scaleX(.06);
   transform-origin: right center;
   transition: opacity 240ms, transform 320ms ease-out;
 }
 .bus-door--open { opacity: .93; transform: scaleX(.88); }
-.bus-door::after { position: absolute; content: ''; background: #ffd865; width: 74%; height: 3%; left: 6%; bottom: 7%; box-shadow: 0 -.48cqw #31507d; }
+.bus-door::after { position: absolute; content: ''; background: #ffd865; width: 74%; height: 3%; left: 6%; bottom: 7%; box-shadow: 0 -.48cqw #3a3f4f; }
 .door-target {
   position: absolute;
   top: 12%;
@@ -253,6 +253,11 @@
 .route-stop--passed .route-dot { border-color: #397a9e; background: #397a9e; }
 
 .cabin-map { position: absolute; top: 29%; left: 4%; width: 29%; z-index: 2; }
+.route-map { display: block; width: 100%; height: auto; filter: drop-shadow(0 .3cqw .43cqw #36235460); }
+.transfer-map .route-map { position: absolute; inset: 0; height: 100%; }
+.bus-badge { position: absolute; z-index: 2; top: 7%; left: 6%; padding: .1cqw .9cqw; border: .2cqw solid #fff; border-radius: 1cqw; color: #fff; font-size: 2cqw; font-weight: 900; text-shadow: 0 .1cqw .2cqw #0008; }
+.sound-toggle { position: absolute; z-index: 20; right: 1.6cqw; top: 2.4cqw; width: max(34px, 3.4cqw); height: max(34px, 3.4cqw); display: grid; place-items: center; border: .2cqw solid #fff; border-radius: 50%; color: #fff; background: #4b32b6; font-size: max(16px, 1.8cqw); cursor: pointer; }
+.sound-toggle--inline { position: static; }
 .cabin-map img, .transfer-map img { width: 100%; height: 100%; object-fit: contain; border-radius: 1.75cqw; }
 .info-panel {
   border: .24cqw solid #7557ee;
@@ -312,7 +317,7 @@
 .transfer-scene { display: grid; grid-template-columns: 1.08fr .94fr; grid-template-rows: minmax(0, 1fr); align-items: center; gap: 4.35cqw; padding: 13.4% 5.8% 8.5%; }
 .transfer-map { position: relative; height: 100%; min-height: 0; }
 .transfer-map img { position: absolute; inset: 0; filter: drop-shadow(0 .3cqw .43cqw #36235460); }
-.transfer-details { display: grid; gap: 1.36cqw; margin: 0; text-align: center; }
+.transfer-details { display: grid; gap: 1cqw; margin: 0; text-align: center; }
 .transfer-details .info-panel { padding: .93cqw 1cqw; animation: panel-in 470ms ease both; }
 .transfer-details .info-panel:nth-child(2) { animation-delay: 85ms; }
 .transfer-details .info-panel:nth-child(3) { animation-delay: 155ms; }

@@ -1,6 +1,10 @@
 import city from './scene-layers/city-clean.jpg'
 import cabin from './scene-layers/cabin.jpg'
-import streetBus from './scene-layers/street-bus.png'
+import bus1 from './scene-layers/bus-K1.png'
+import bus2 from './scene-layers/bus-K2.png'
+import bus3 from './scene-layers/bus-K3.png'
+import bus4 from './scene-layers/bus-K4.png'
+import bus5 from './scene-layers/bus-K5.png'
 import shelter from './scene-layers/shelter.png'
 import map from './scene-layers/transfer-map.png'
 import carmen from './scene-layers/card-carmen.png'
@@ -15,12 +19,13 @@ import start from './button mulai.png'
 import homeBus from './bus.png'
 
 const sheet = import.meta.env.BASE_URL + 'sprites-flowbus.png'
+const buses = { K1: bus1, K2: bus2, K3: bus3, K4: bus4, K5: bus5 }
 const cards = { carmen, jaemin, keonho, stella, chenle }
-export const art = { city, cabin, streetBus, shelter, map, cards, logo, subtitle, title, start, homeBus, sheet }
+export const art = { city, cabin, buses, shelter, map, cards, logo, subtitle, title, start, homeBus, sheet }
 
 const bundles = {
   characters: [title, ...Object.values(cards), sheet],
-  route: [city, cabin, streetBus, shelter, map, sheet],
+  route: [city, cabin, ...Object.values(buses), shelter, map, sheet],
 }
 const pending = new Map()
 

@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { art } from '../assets/art.js'
+import RouteMap from './RouteMap.jsx'
+import { lines } from '../game/routes.js'
 import { characters, getAssessment, getCharacter, getMistakes, getScore, isLost, isQueueMistake, motionLength, queueX, queueY, scenario } from '../game/state.js'
 
 // Setiap karakter punya dua potongan gambar untuk posisi diam dan berjalan.
@@ -79,12 +81,12 @@ export function CharacterScene({ selected, onSelect }) {
   )
 }
 
-export function RouteStrip({ phase, corridor = false }) {
+export function RouteStrip({ phase, trip, corridor = false }) {
   const current = phase === 'destination' || phase === 'result' ? 2 :
     ['terminal', 'transfer', 'queueSecond', 'secondRide'].includes(phase) ? 1 : 0
   return (
     <ol className={'route-strip' + (corridor ? ' route-strip--cabin' : '')} aria-label="Progres rute">
-      {['Halte Awal', scenario.transfer, scenario.destination].map((name, index) => (
+      {[trip.firstFrom, scenario.transfer, trip.destination].map((name, index) => (
         <li key={name} aria-current={index === current ? 'step' : undefined} className={index < current ? 'route-stop--passed' : ''}>
           <span className="route-dot" aria-hidden="true">{index < current ? '✓' : ''}</span>
           <span>{name}</span>
@@ -94,13 +96,14 @@ export function RouteStrip({ phase, corridor = false }) {
   )
 }
 
-function Bus({ phase, progress, onDoor, showDoor }) {
+function Bus({ phase, progress, trip, onDoor, showDoor }) {
   const exit = phase === 'terminal' || phase === 'destination'
   const { status, leftMs } = progress
   const waiting = status === 'waitingBus'
   const opens = !waiting && status !== 'arrivingBus' && status !== 'outside'
   const second = phase === 'queueSecond' || phase === 'destination'
-  const door = second ? scenario.secondDoor : scenario.firstDoor
+  const door = second ? trip.secondDoor : trip.firstDoor
+  const code = phase === 'startStop' || phase === 'terminal' ? trip.firstBus : trip.secondBus
 
   return (
     <div className={'bus-placement' + (exit ? ' bus-placement--left' : '') + (waiting ? ' bus-placement--waiting' : '')}>
@@ -108,11 +111,12 @@ function Bus({ phase, progress, onDoor, showDoor }) {
         className={'bus-body' + (status === 'arrivingBus' ? ' bus-body--arrive' : '')}
       >
         <span className="bus-shadow" />
-        <img src={art.streetBus} alt="" draggable="false" />
+        <img src={art.buses[code]} alt="" draggable="false" />
+        <span className="bus-badge" style={{ background: lines[code].color }}>{code}</span>
         <span className={'bus-door' + (opens ? ' bus-door--open' : '')} aria-hidden="true" />
         {showDoor && !waiting && status !== 'arrivingBus' && (
           <button className="door-target" type="button" onClick={onDoor}>
-            {second ? 'Pintu ' + door : 'Pintu Depan'}
+            Pintu {door}
           </button>
         )}
       </TimedLayer>
@@ -160,18 +164,18 @@ function StreetActors({ session, walking, direction }) {
 }
 
 export function StreetScene({ session, walking, direction, onAction }) {
-  const { phase, progress } = session
+  const { phase, progress, trip } = session
   const exit = phase === 'terminal' || phase === 'destination'
   const first = phase === 'startStop'
-  const title = first ? 'Halte Awal' : phase === 'destination' ? 'Halte Tembung' : phase === 'terminal' ? 'Lapangan Merdeka' : 'Bus Kedua • K5'
+  const title = first ? 'Halte ' + trip.firstFrom : phase === 'destination' ? 'Halte ' + trip.destination : phase === 'terminal' ? 'Lapangan Merdeka' : 'Bus Kedua • ' + trip.secondBus
   const leaves = progress.status === 'alighting'
   return (
     <div className={'scene street-scene' + (exit ? ' street-scene--exit' : '')}>
       <img className="street-shelter" src={art.shelter} alt="" draggable="false" />
       <span className="street-sign">{title}</span>
       {leaves && <span className="street-event">Turun bergantian</span>}
-      <Bus phase={phase} progress={progress} showDoor={!exit && progress.status !== 'boarding'}
-        onDoor={() => onAction({ type: 'board', door: first ? scenario.firstDoor : scenario.secondDoor })} />
+      <Bus phase={phase} progress={progress} trip={trip} showDoor={!exit && progress.status !== 'boarding'}
+        onDoor={() => onAction({ type: 'board', door: first ? trip.firstDoor : trip.secondDoor })} />
       <StreetActors session={session} walking={walking} direction={direction} />
     </div>
   )
@@ -179,22 +183,25 @@ export function StreetScene({ session, walking, direction, onAction }) {
 
 export function CabinScene({ session, onRing }) {
   const first = session.phase === 'firstRide'
+  const { trip } = session
   const { status, leftMs } = session.progress
   const travelling = ['departing', 'moving', 'braking'].includes(status)
   const progress = { departing: 5, moving: 10, approaching: 88, braking: 92 }[status]
-  const stop = first ? scenario.transfer : scenario.destination
+  const stop = first ? scenario.transfer : trip.destination
   const position = status === 'approaching' ? 'Mendekati ' + stop : status === 'braking' ? 'Berhenti di ' + stop : 'Menuju ' + stop
   return (
     <div className="scene cabin-scene">
       <div className={'window-view' + (travelling ? ' window-view--moving' : '')}
         style={{ backgroundImage: 'url("' + art.city + '")' }} aria-hidden="true" />
-      <div className="cabin-map"><img src={art.map} alt="Peta koridor perjalanan bus" draggable="false" /></div>
+      <div className="cabin-map">
+        <RouteMap trip={trip} second={!first} status={status} leftMs={leftMs} paused={session.paused} />
+      </div>
       <div className="cabin-position info-panel"><small>Posisi bus saat ini</small><strong>{position}</strong></div>
       <div className="cabin-sign info-panel">
-        <small>Bus {first ? 'pertama' : 'kedua'} • {first ? scenario.firstBus : scenario.secondBus}</small>
-        <strong>{first ? 'Halte Awal' : scenario.transfer} <span aria-hidden="true">→</span> {stop}</strong>
+        <small>Bus {first ? 'pertama' : 'kedua'} • {first ? trip.firstBus : trip.secondBus}</small>
+        <strong>{first ? trip.firstFrom : scenario.transfer} <span aria-hidden="true">→</span> {stop}</strong>
       </div>
-      <RouteStrip phase={session.phase} corridor />
+      <RouteStrip phase={session.phase} trip={trip} corridor />
       <TimedLayer key={status} phase={session.phase} status={status} remaining={leftMs} className={'cabin-track cabin-track--' + status}>
         <span className="track-fill" style={{ '--track-progress': progress + '%' }} />
       </TimedLayer>
@@ -208,15 +215,18 @@ export function CabinScene({ session, onRing }) {
   )
 }
 
-export function TransferScene() {
+export function TransferScene({ session }) {
+  const { trip } = session
+  const next = lines[trip.secondBus]
   const information = [
-    ['Koridor Bus Kedua', 'K5 (Abu-abu)'],
+    ['Koridor Bus Kedua', trip.secondBus + ' (' + next.colorName + ')'],
     ['Lokasi Transit', scenario.transfer],
-    ['Halte Tujuan', scenario.destination],
+    ['Halte Tujuan', trip.destination],
+    ['Naik Lewat', 'Pintu ' + trip.secondDoor],
   ]
   return (
     <div className="scene transfer-scene">
-      <div className="transfer-map"><img src={art.map} alt="Peta rute dengan penanda Lapangan Merdeka" draggable="false" /></div>
+      <div className="transfer-map"><RouteMap trip={trip} mode="transfer" /></div>
       <dl className="transfer-details">
         {information.map(([name, value]) => <div className="info-panel" key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
