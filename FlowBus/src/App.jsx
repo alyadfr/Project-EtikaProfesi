@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState } from 'react'
+import { art, preload } from './assets/art.js'
+import { characters, getCharacter, getScore, isRide, scenes } from './game/state.js'
+import { CabinScene, CharacterScene, HomeScene, ResultScene, RouteStrip, StreetScene, TransferScene } from './components/Scenes.jsx'
+import { useGame } from './game/useGame.js'
+import Dialog from './components/Dialog.jsx'
+import { getInstruction, getStageAction } from './game/instructions.js'
+import './App.css'
+
+function GameScene({ session, walking, direction, dispatch }) {
+  if (isRide(session.phase)) return <CabinScene session={session} onRing={() => dispatch({ type: 'bell' })} />
+  if (session.phase === 'transfer') return <TransferScene />
+  if (session.phase === 'result') return <ResultScene session={session} />
+  return <StreetScene session={session} walking={walking} direction={direction} onAction={dispatch} />
+}
+
+function StageButton({ button, dispatch, busy }) {
+  if (!button) return null
+  const { label, action, disabled, highlight } = button
+  return (
+    <button type="button" className={'game-button' + (highlight ? ' game-button--alert' : '')}
+      disabled={Boolean(disabled || busy)} onClick={() => dispatch(action)}
+    >{label}</button>
+  )
+}
+
+function App() {
+  const { state, begin, dispatch, show } = useGame()
+  const { screen, active, last, busy, ready, invalid, version } = state
+  const [selected, setSelected] = useState('carmen')
+  const [dialog, setDialog] = useState('')
+  const [preparing, setPreparing] = useState('')
+  const [assetMessage, setAssetMessage] = useState('')
+  const [movement, setMovement] = useState({ walking: false, direction: 1 })
+  const walkEnd = useRef(null)
+  const heading = useRef(null)
+  const visualLock = useRef(false)
+  const session = screen === 'playing' ? active : screen === 'result' ? last : null
+  const phase = session?.phase
+  const title = session ? scenes[phase].title : screen === 'characters' ? 'Pilih Karakter' : 'FlowBus'
+  const cabin = isRide(phase)
+  const busyAction = busy || Boolean(preparing)
+
+  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [screen, phase])
+  useEffect(() => {
+    preload(screen === 'characters' ? 'route' : 'characters').catch(() => {})
+  }, [screen])
+  useEffect(() => () => clearTimeout(walkEnd.current), [])
+
+  async function withArt(group, operation) {
+    if (visualLock.current) return
+    visualLock.current = true
+    setAssetMessage('')
+    setPreparing(group === 'route' ? 'Menyiapkan perjalanan…' : 'Memuat kartu karakter…')
+    try {
+      await preload(group)
+      await operation()
+    } catch {
+      setAssetMessage('Aset belum selesai dimuat. Periksa koneksi lokal lalu coba lagi.')
+    } finally {
+      visualLock.current = false
+      setPreparing('')
+    }
+  }
+
+  function chooseCharacter() {
+    void withArt('characters', () => {
+      setSelected('carmen')
+      show('characters')
+    })
+  }
+
+  function confirmCharacter() {
+    if (version.id !== null) setDialog('replace')
+    else void withArt('route', () => begin(selected))
+  }
+
+  function walk(direction) {
+    if (busyAction || active?.paused || active?.progress?.status === 'boarding') return
+    setMovement({ direction, walking: true })
+    clearTimeout(walkEnd.current)
+    walkEnd.current = setTimeout(() => setMovement({ direction, walking: false }), 370)
+    void dispatch({ type: 'move', direction })
+  }
+
+  function cycle(direction) {
+    const index = characters.findIndex(({ id }) => id === selected)
+    setSelected(characters[(index + direction + characters.length) % characters.length].id)
+  }
+
+  function handleKey(event) {
+    if (dialog || active?.paused || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape' && screen === 'playing') void dispatch({ type: 'pause' })
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    if (screen !== 'characters' && phase !== 'startStop') return
+    event.preventDefault()
+    const direction = event.key === 'ArrowLeft' ? -1 : 1
+    if (screen === 'characters') cycle(direction)
+    else walk(direction)
+  }
+
+  return (
+    <main className="app" onKeyDown={handleKey}>
+      <section className={'game-shell game-shell--' + screen + (active?.paused ? ' game-shell--paused' : '')} aria-labelledby="stage-title"
+        style={{ '--city': 'url("' + art.city + '")', '--cabin': 'url("' + art.cabin + '")' }}
+      >
+        <div className={'visual' + (cabin ? ' visual--cabin' : '')}>
+          <div className="backdrop backdrop--city" />
+          {session && <div className="backdrop backdrop--cabin" />}
+          {session ? (
+            <>
+              <header className="game-hud">
+                <h1 id="stage-title" tabIndex={-1} ref={heading}>{scenes[phase].number}. {title}</h1>
+                <div className="hud-actions">
+                  <span className="score"><span aria-hidden="true">★</span> Skor: {getScore(session)}</span>
+                  {screen === 'playing' && <button type="button" className="pause-button" aria-label="Jeda" onClick={() => dispatch({ type: 'pause' })}><span aria-hidden="true" /></button>}
+                </div>
+              </header>
+              <GameScene session={session} walking={movement.walking} direction={movement.direction} dispatch={dispatch} />
+              {!cabin && !['result', 'transfer'].includes(phase) && <RouteStrip phase={phase} />}
+            </>
+          ) : (
+            <>
+              <h1 className="sr-only" id="stage-title" tabIndex={-1} ref={heading}>{title}</h1>
+              {screen === 'characters' ? <CharacterScene selected={selected} onSelect={setSelected} /> : <HomeScene />}
+            </>
+          )}
+        </div>
+
+        {screen === 'home' && (
+          <div className="control-dock control-dock--home">
+            <button className="image-button" type="button" disabled={!ready || busyAction} onClick={chooseCharacter}>
+              <img src={art.start} alt="Mulai Game" draggable="false" />
+            </button>
+            <div className="action-row">
+              <button type="button" className="game-button game-button--muted" onClick={() => setDialog('help')}>Petunjuk</button>
+              {active && <button className="game-button" disabled={busyAction}
+                onClick={() => withArt('route', () => dispatch({ type: 'resume' }, { open: true }))}>Lanjutkan</button>}
+              {last && <button className="game-button game-button--muted" disabled={busyAction}
+                onClick={() => withArt('route', () => show('result'))}>Hasil Terakhir</button>}
+            </div>
+          </div>
+        )}
+        {screen === 'characters' && (
+          <div className="control-dock control-dock--characters">
+            <button className="game-button game-button--muted" type="button" onClick={() => show('home')}>Kembali</button>
+            <div className="action-row">
+              <button className="game-button arrow-button" type="button" aria-label="Karakter sebelumnya" onClick={() => cycle(-1)}>‹</button>
+              <button className="game-button game-button--gold" type="button" disabled={busyAction} onClick={confirmCharacter}>Konfirmasi {getCharacter(selected).name}</button>
+              <button className="game-button arrow-button" type="button" aria-label="Karakter berikutnya" onClick={() => cycle(1)}>›</button>
+            </div>
+          </div>
+        )}
+        {screen === 'playing' && session && (
+          <div className="control-dock control-dock--game">
+            <h2 className="mobile-stage-title">{title}</h2>
+            <div className="guide" aria-live="polite">
+              <span className="guide-icon" aria-hidden="true">{session.progress?.status === 'approaching' ? '!' : '•'}</span>
+              <p>{state.message || getInstruction(session)}</p>
+            </div>
+            <div className="action-row">
+              {phase === 'startStop' && <>
+                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke kiri" disabled={session.progress.status === 'boarding'} onClick={() => walk(-1)}>←</button>
+                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke kanan" disabled={session.progress.status === 'boarding'} onClick={() => walk(1)}>→</button>
+              </>}
+              <StageButton button={getStageAction(session)} dispatch={dispatch} busy={busyAction} />
+            </div>
+          </div>
+        )}
+        {screen === 'result' && (
+          <div className="control-dock control-dock--result">
+            <p className="result-caption">K6 → Lapangan Merdeka → K5 → Tembung</p>
+            <div className="action-row">
+              <button className="game-button" type="button" onClick={chooseCharacter}>Main Lagi</button>
+              <button className="game-button game-button--muted" type="button" onClick={() => show('home')}>Beranda</button>
+            </div>
+          </div>
+        )}
+        {(preparing || assetMessage || (screen === 'home' && (state.message || invalid))) && (
+          <p className="load-notice" role="status">
+            {preparing || assetMessage || state.message || 'Sesi lama tidak dapat dilanjutkan. Kamu bisa memulai perjalanan baru.'}
+          </p>
+        )}
+      </section>
+
+      {dialog === 'help' && (
+        <Dialog title="Petunjuk Perjalanan" onClose={() => setDialog('')}>
+          <ol className="help-steps">
+            <li>Pilih karakter. Berjalan ke pintu depan ketika K6 berhenti di Halte Awal.</li>
+            <li>Tunggu sampai bus mendekati Lapangan Merdeka, tekan bel, lalu turun setelah pintu terbuka.</li>
+            <li>Baca informasi transit. Tunggu K5 merapat, lalu pilih <strong>Antre</strong>.</li>
+            <li>Biarkan penumpang di depan masuk lebih dulu. Naik lewat Pintu 3 ketika tiba giliranmu.</li>
+            <li>Tekan bel menjelang Tembung, turun dengan tertib, lalu lihat penilaian.</li>
+          </ol>
+          <div className="action-row"><button className="game-button" type="button" onClick={() => setDialog('')}>Tutup</button></div>
+        </Dialog>
+      )}
+      {dialog === 'replace' && (
+        <Dialog title="Mulai perjalanan baru?" onClose={() => setDialog('')}>
+          <p>Perjalanan aktif akan diganti dengan perjalanan {getCharacter(selected).name}.</p>
+          <div className="action-row">
+            <button className="game-button game-button--muted" type="button" onClick={() => setDialog('')}>Batal</button>
+            <button className="game-button game-button--gold" type="button"
+              onClick={() => { setDialog(''); void withArt('route', () => begin(selected)) }}>Mulai Baru</button>
+          </div>
+        </Dialog>
+      )}
+      {!dialog && screen === 'playing' && active?.paused && (
+        <Dialog title="Permainan Dijeda" onClose={() => dispatch({ type: 'resume' })}>
+          <p>Perjalananmu dijeda di tahap {scenes[active.phase].title}.</p>
+          <div className="action-row">
+            <button className="game-button" type="button" disabled={busy} onClick={() => dispatch({ type: 'resume' })}>Lanjutkan</button>
+            <button className="game-button game-button--muted" type="button" onClick={() => setDialog('help')}>Petunjuk</button>
+            <button className="game-button game-button--muted" type="button"
+              onClick={() => dispatch({ type: 'pause' }, { home: true })}>Ke Beranda</button>
+          </div>
+        </Dialog>
+      )}
+    </main>
+  )
+}
+
+export default App
