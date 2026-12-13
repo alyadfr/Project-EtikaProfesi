@@ -18,26 +18,35 @@ export const scenes = {
 }
 
 export const scenario = {
-  id: 'medan-v2',
+  id: 'medan-v4',
   firstBus: 'K6',
   secondBus: 'K5',
   transfer: 'Lapangan Merdeka',
   destination: 'Tembung',
   firstDoor: 1,
   secondDoor: 3,
-  boardingPosition: 4,
-  endOfPath: 4,
+  boardingX: 62,
   queueCount: 3,
-  maxScore: 320,
+  maxScore: 100,
 }
+
+// Area jalan dalam persen layar. Karakter bebas ke mana saja selama masih terlihat.
+export const area = { minX: 3, maxX: 97, minY: 30, maxY: 100, stepX: 4, stepY: 4 }
+const spawn = { startStop: { x: 20, y: 81 }, queueSecond: { x: 30, y: 84 } }
+
+export const queueX = (ahead) => 63 - ahead * 8
+export const queueY = 84
+const inQueue = (status) => ['joining', 'waiting', 'ready'].includes(status)
 
 const durations = {
   waitingFirst: 1100, waitingSecond: 750, arrivingBus: 1350, boarding: 950,
   departing: 900, moving: 4600, braking: 1300, doorsOpening: 650,
   alighting: 1100, joining: 750, waiting: 1260,
 }
-const rewards = { firstArrival: 80, boardSecond: 80, secondArrival: 80, finish: 80 }
-const penalties = { boardFirstEarly: -10, queueEarly: -10, firstBellEarly: -10, secondBellEarly: -10 }
+// rewards hanya penanda tahap yang sudah dilewati, skor cuma berkurang dari modal 100.
+const rewards = { firstArrival: 0, boardSecond: 0, secondArrival: 0, finish: 0 }
+const penalties = { boardFirstEarly: -25, queueEarly: -25, cutQueue: -25, firstBellEarly: -20, secondBellEarly: -20, spamBell: -20 }
+const queueCodes = ['boardFirstEarly', 'queueEarly', 'cutQueue']
 const expectedRewards = {
   startStop: [], firstRide: [], terminal: ['firstArrival'], transfer: ['firstArrival'],
   queueSecond: ['firstArrival'], secondRide: ['firstArrival', 'boardSecond'],
@@ -52,13 +61,28 @@ export function getCharacter(id) {
 
 export function getScore(session) {
   const raw = Object.values(session.events).reduce((sum, points) => sum + points, 0)
-  return Math.max(0, Math.min(scenario.maxScore, raw))
+  return Math.max(0, Math.min(scenario.maxScore, scenario.maxScore + raw))
 }
 
+export function isLost(session) {
+  return getScore(session) === 0
+}
+
+// Kesalahan disimpan sebagai 'm01.kode' supaya bisa berulang dan urutannya tetap.
+const mistakeCode = (key) => /^m\d\d\.(\w+)$/.exec(key)?.[1]
+
+export function getMistakes(session) {
+  return Object.keys(session.events).sort().map(mistakeCode).filter(Boolean)
+}
+
+export const isQueueMistake = (code) => queueCodes.includes(code)
+
 export function getAssessment(session) {
-  const queue = Number(Object.hasOwn(session.events, 'boardFirstEarly')) + Number(Object.hasOwn(session.events, 'queueEarly'))
-  const bell = Number(Object.hasOwn(session.events, 'firstBellEarly')) + Number(Object.hasOwn(session.events, 'secondBellEarly'))
-  return { queue: 100 - queue * 25, route: 100, bell: 100 - bell * 25, stars: Math.max(1, 5 - queue - bell) }
+  const mistakes = getMistakes(session)
+  const queue = mistakes.filter(isQueueMistake).length
+  const bell = mistakes.length - queue
+  const score = getScore(session)
+  return { queue: Math.max(0, 100 - queue * 25), route: 100, bell: Math.max(0, 100 - bell * 25), stars: score === 100 ? 3 : score >= 60 ? 2 : 1 }
 }
 
 export function motionLength(phase, status) {
@@ -81,7 +105,7 @@ export function createSession(characterId, id, now) {
     id, characterId, scenarioId: scenario.id, schemaVersion: 2, revision: 0,
     paused: false, events: {}, activeMs: 0,
     createdAt: now, updatedAt: now, completedAt: null,
-  }, 'startStop', 'waitingBus', { position: 0 })
+  }, 'startStop', 'waitingBus', { ...spawn.startStop })
 }
 
 function record(session, event) {
@@ -105,10 +129,10 @@ function advanceMotion(session) {
     case 'arrivingBus':
       return step(session, phase === 'startStop' ? 'busReady' : 'notJoined', progress)
     case 'joining':
-      return step(session, 'waiting', progress)
+      return step(session, progress.ahead ? 'waiting' : 'ready', progress)
     case 'waiting': {
       const ahead = progress.ahead - 1
-      return step(session, ahead ? 'waiting' : 'ready', { ahead })
+      return step(session, ahead > 0 ? 'waiting' : 'ready', { ...progress, ahead: Math.max(0, ahead) })
     }
     case 'boarding':
       return phase === 'startStop' ? enter(session, 'firstRide', 'departing') : enter(record(session, 'boardSecond'), 'secondRide', 'departing')
@@ -153,10 +177,9 @@ export function applyAction(session, action, elapsed, now) {
   const progress = next.progress
   const status = progress?.status
 
-  function mistake(code, feedback) {
-    const penalized = record(next, code)
-    message = penalized === next ? feedback : feedback + ' −10 poin.'
-    next = penalized
+  function mistake(code) {
+    const key = 'm' + String(getMistakes(next).length + 1).padStart(2, '0') + '.' + code
+    next = { ...next, events: { ...next.events, [key]: penalties[code] } }
   }
 
   switch (action.type) {
@@ -170,24 +193,34 @@ export function applyAction(session, action, elapsed, now) {
       next = { ...next, paused: false }
       break
     case 'move': {
-      if (next.phase !== 'startStop' || status === 'boarding' || ![-1, 1].includes(action.direction)) return { session }
-      const position = Math.max(0, Math.min(scenario.endOfPath, progress.position + action.direction))
-      if (position === progress.position) return { session }
-      next = { ...next, progress: { ...progress, position } }
+      const { dx = 0, dy = 0 } = action
+      if (!spawn[next.phase] || status === 'boarding' || ![-1, 0, 1].includes(dx) || ![-1, 0, 1].includes(dy) || (!dx && !dy)) return { session }
+      const queued = inQueue(status)
+      const from = queued ? { x: queueX(progress.ahead), y: queueY } : progress
+      const x = Math.max(area.minX, Math.min(area.maxX, from.x + dx * area.stepX))
+      const y = Math.max(area.minY, Math.min(area.maxY, from.y + dy * area.stepY))
+      if (!queued && x === progress.x && y === progress.y) return { session }
+      // Berjalan saat mengantre berarti keluar dari barisan.
+      next = queued ? step(next, 'notJoined', { ahead: progress.ahead, x, y }) : { ...next, progress: { ...progress, x, y } }
+      // Menyerobot: melewati orang paling belakang yang masih mengantre.
+      if (next.phase === 'queueSecond' && progress.ahead > 0 && x > queueX(progress.ahead - 1) + 1) {
+        // Dihitung sekali setiap kali melewati batas, bukan tiap langkah.
+        if (queued || progress.x <= queueX(progress.ahead - 1) + 1) mistake('cutQueue')
+      }
       break
     }
     case 'board':
       if (status === 'boarding') return { session }
       if (next.phase === 'startStop' && action.door === scenario.firstDoor) {
-        if (status !== 'busReady' || progress.position < scenario.boardingPosition) {
-          mistake('boardFirstEarly', 'Tunggu K6 berhenti dan berjalan sampai ke pintu depan.')
+        if (status !== 'busReady' || progress.x < scenario.boardingX) {
+          mistake('boardFirstEarly')
           break
         }
       } else if (next.phase === 'queueSecond' && action.door === scenario.secondDoor) {
         if (['waitingBus', 'arrivingBus'].includes(status)) return { session, message: 'Tunggu sampai K5 berhenti di halte.' }
         if (status === 'notJoined') return { session, message: 'Pilih Antre untuk masuk ke barisan.' }
         if (status !== 'ready') {
-          mistake('queueEarly', 'Tunggu giliran. Masih ada penumpang di depan.')
+          mistake('queueEarly')
           break
         }
       } else {
@@ -196,9 +229,13 @@ export function applyAction(session, action, elapsed, now) {
       next = step(next, 'boarding', progress)
       break
     case 'bell':
-      if (!isRide(next.phase) || status === 'braking') return { session }
+      if (!isRide(next.phase)) return { session }
+      if (status === 'braking') {
+        mistake('spamBell')
+        break
+      }
       if (status !== 'approaching') {
-        mistake(next.phase === 'firstRide' ? 'firstBellEarly' : 'secondBellEarly', 'Tunggu hingga bus mendekati halte.')
+        mistake(next.phase === 'firstRide' ? 'firstBellEarly' : 'secondBellEarly')
         break
       }
       next = step(next, 'braking')
@@ -213,7 +250,7 @@ export function applyAction(session, action, elapsed, now) {
       break
     case 'continueTransfer':
       if (next.phase !== 'transfer') return { session }
-      next = enter(next, 'queueSecond', 'waitingBus', { ahead: scenario.queueCount })
+      next = enter(next, 'queueSecond', 'waitingBus', { ahead: scenario.queueCount, ...spawn.queueSecond })
       break
     case 'join':
       if (next.phase !== 'queueSecond' || status !== 'notJoined') return { session }
@@ -224,6 +261,9 @@ export function applyAction(session, action, elapsed, now) {
       next = enter({ ...record(next, 'finish'), completedAt: now }, 'result')
       break
   }
+  if (next.phase !== 'result' && isLost(next)) {
+    next = enter({ ...next, paused: false, completedAt: now }, 'result')
+  }
   return { session: next === session ? session : { ...next, updatedAt: now, revision: session.revision + 1 }, message }
 }
 
@@ -233,17 +273,20 @@ function validProgress(phase, progress) {
   const { status, leftMs } = progress
   const limit = motionLength(phase, status)
   const timed = limit > 0 && leftMs > 0 && leftMs <= limit
+  const onScreen = Number.isInteger(progress.x) && progress.x >= area.minX && progress.x <= area.maxX &&
+    Number.isInteger(progress.y) && progress.y >= area.minY && progress.y <= area.maxY
   if (phase === 'startStop') {
-    return Number.isInteger(progress.position) && progress.position >= 0 && progress.position <= scenario.endOfPath &&
+    return onScreen &&
       (status === 'busReady' ? leftMs === 0 : ['waitingBus', 'arrivingBus', 'boarding'].includes(status) && timed)
   }
   if (phase === 'queueSecond') {
-    if (!Number.isInteger(progress.ahead) || progress.ahead < 0 || progress.ahead > scenario.queueCount) return false
-    if (status === 'notJoined') return progress.ahead === scenario.queueCount && !leftMs
+    if (!onScreen || !Number.isInteger(progress.ahead) || progress.ahead < 0 || progress.ahead > scenario.queueCount) return false
+    if (status === 'notJoined') return !leftMs
     if (status === 'ready') return !progress.ahead && !leftMs
     if (status === 'boarding') return !progress.ahead && timed
     if (status === 'waiting') return progress.ahead > 0 && timed
-    return ['waitingBus', 'arrivingBus', 'joining'].includes(status) && progress.ahead === scenario.queueCount && timed
+    if (status === 'joining') return timed
+    return ['waitingBus', 'arrivingBus'].includes(status) && progress.ahead === scenario.queueCount && timed
   }
   if (arrivalScenes.has(phase)) {
     return ['arrived', 'outside'].includes(status) ? !leftMs : ['doorsOpening', 'alighting'].includes(status) && timed
@@ -271,8 +314,10 @@ export function validateSession(session) {
       !session.events || typeof session.events !== 'object' || Array.isArray(session.events) ||
       !validProgress(session.phase, session.progress)) return false
   const entries = Object.entries(session.events)
-  const required = expectedRewards[session.phase]
+  // Pemain yang kalah berhenti di tengah jalan, jadi tahapnya boleh belum lengkap.
+  const lost = session.phase === 'result' && isLost(session)
+  const required = lost ? [] : expectedRewards[session.phase]
   return required.every((name) => session.events[name] === rewards[name]) &&
-    entries.every(([name, value]) => (required.includes(name) && value === rewards[name]) ||
-      (Object.hasOwn(penalties, name) && value === penalties[name]))
+    entries.every(([name, value]) => ((lost || required.includes(name)) && value === rewards[name]) ||
+      (Object.hasOwn(penalties, mistakeCode(name) ?? '') && value === penalties[mistakeCode(name)]))
 }

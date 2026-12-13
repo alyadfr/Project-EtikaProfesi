@@ -1,5 +1,18 @@
 import { isRide, scenario } from './state.js'
 
+const warnings = {
+  antre: 'Eits, jangan menyerobot! Tunggu penumpang di depan masuk terlebih dahulu. (-25 Poin)',
+  bel: 'Belum sampai halte tujuan! Jangan tekan bel sembarangan. (-20 Poin)',
+}
+export const popups = {
+  cutQueue: warnings.antre,
+  queueEarly: warnings.antre,
+  boardFirstEarly: 'Tunggu bus berhenti dan jalan dulu sampai pintu depan. (-25 Poin)',
+  firstBellEarly: warnings.bel,
+  secondBellEarly: warnings.bel,
+  spamBell: 'Cukup tekan bel satu kali saja ya! (-20 Poin)',
+}
+
 export function getInstruction(session) {
   const { phase, progress } = session
   const status = progress?.status
@@ -7,9 +20,9 @@ export function getInstruction(session) {
     if (status === 'boarding') return 'Naik melalui pintu depan K6.'
     if (status === 'arrivingBus') return 'K6 sedang merapat. Tunggu sampai bus berhenti.'
     if (status === 'waitingBus') return 'Tunggu K6 di halte. Kamu bisa berjalan menuju area naik.'
-    return progress.position >= scenario.boardingPosition
+    return progress.x >= scenario.boardingX
       ? 'K6 siap. Masuk melalui pintu depan.'
-      : 'K6 sudah berhenti. Berjalan ke kanan sampai ke pintu depan.'
+      : 'K6 sudah berhenti. Berjalan sampai ke dekat pintu depan.'
   }
   if (isRide(phase)) {
     const stop = phase === 'firstRide' ? scenario.transfer : scenario.destination
@@ -31,7 +44,7 @@ export function getInstruction(session) {
   if (phase === 'queueSecond') {
     if (status === 'waitingBus') return 'Tunggu bus kedua K5 datang di halte transit.'
     if (status === 'arrivingBus') return 'K5 sedang merapat. Penumpang menuju area Pintu 3.'
-    if (status === 'notJoined') return 'Pilih Antre untuk bergabung di belakang penumpang lain.'
+    if (status === 'notJoined') return 'Pilih Antre untuk masuk barisan. Jangan menyerobot penumpang lain.'
     if (status === 'joining') return 'Kamu berjalan ke ujung antrean Pintu 3.'
     if (status === 'ready') return 'Giliranmu. Naik lewat Pintu 3.'
     if (status === 'boarding') return 'Kamu naik K5 melalui Pintu 3.'
@@ -56,7 +69,6 @@ export function getStageAction(session) {
     return {
       label: status === 'braking' ? 'Bel Ditekan' : 'Tekan Bel',
       action: { type: 'bell' },
-      disabled: status === 'braking',
       highlight: status === 'approaching',
     }
   }

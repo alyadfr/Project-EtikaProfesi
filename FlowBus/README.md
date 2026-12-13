@@ -21,7 +21,7 @@ Buka alamat lokal yang ditampilkan di terminal. Jalankan `npm run build` untuk m
 4. Ikuti informasi transit. Bergabung ke antrean K5 dan tunggu giliran untuk naik lewat Pintu 3.
 5. Tekan bel saat mendekati Tembung. Turun dan lihat penilaian.
 
-Tombol **Jeda** atau Escape menghentikan permainan. Sesi bisa dilanjutkan dari beranda jika tersimpan di browser. Skor maksimal 320. Kesalahan pertama pada tiap langkah yang dinilai mengurangi 10 poin.
+Tombol **Jeda** atau Escape menghentikan permainan. Sesi bisa dilanjutkan dari beranda jika tersimpan di browser. Pemain mendapat modal skor 100. Tiap jenis pelanggaran (memaksa naik, naik sebelum giliran, menyerobot antrean, bel terlalu cepat) mengurangi 20 poin, dihitung sekali per jenis. Skor di bawah 60 langsung masuk halaman kalah. Di halte dan antrean, karakter bisa digerakkan ke empat arah.
 
 ## Struktur proyek
 

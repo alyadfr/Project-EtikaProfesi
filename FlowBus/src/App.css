@@ -320,6 +320,10 @@
 .transfer-details dd { margin: 0; font-size: 2.12cqw; font-weight: 900; }
 
 .result-banner { position: absolute; top: 24.4%; left: 22%; width: 55%; padding: .62cqw 1.5cqw; text-align: center; color: #311973; font-size: 3.0cqw; font-weight: 900; border: .22cqw solid #e6a031; border-radius: 2.1cqw; background: linear-gradient(#fffbda, #ffd66f); box-shadow: 0 .32cqw #92682a71; }
+.popup { position: absolute; z-index: 14; top: 24%; left: 50%; width: 60%; translate: -50% 0; margin: 0; padding: 1cqw 1.6cqw; text-align: center; font-weight: 900; font-size: max(.75rem, 1.6cqw); color: #fff; background: #b3263f; border: .2cqw solid #fff; border-radius: 1.6cqw; pointer-events: none; animation: popup-fade 3s ease both; }
+@keyframes popup-fade { 0% { opacity: 0; } 8%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+.result-message { margin: 0 0 .8cqw; font-size: max(.6rem, 1.4cqw); font-weight: 700; line-height: 1.35; }
+.result-banner--lost { color: #fff; border-color: #ff9a9a; background: linear-gradient(#e85d6c, #a9243c); }
 .result-board { position: absolute; top: 40.5%; right: 9.1%; width: 54%; padding: 1.45cqw 2.1cqw; text-align: center; }
 .result-board h2 { margin: 0 0 .25cqw; font-size: 2.25cqw; }
 .result-stars { display: flex; justify-content: center; gap: 1.23cqw; font-size: 3.8cqw; color: #7a65bd; line-height: 1.15; }
@@ -473,6 +477,8 @@
   .result-caption, .load-notice { position: static; transform: none; margin: 0 auto; font-size: .84rem; }
   .result-caption { text-align: center; padding: .35rem .6rem; }
   .load-notice { margin: .6rem auto; }
+  .result-board .result-marks { display: none; }
+  .result-board { padding-block: .4rem; top: 38%; }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
@@ -482,7 +488,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .001ms !important; animation-delay: 0ms !important; transition-duration: .001ms !important; }
+  *:not(.popup), *::before, *::after { animation-duration: .001ms !important; animation-delay: 0ms !important; transition-duration: .001ms !important; }
   .actor--riding .sprite, .actor--celebrate .sprite, .sprite--walking .sprite-cell, .home-logo { animation: none !important; }
   .sprite--walking .sprite-cell--1 { opacity: 0; }
 }

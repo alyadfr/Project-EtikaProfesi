@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { art } from '../assets/art.js'
-import { characters, getAssessment, getCharacter, getScore, motionLength, scenario } from '../game/state.js'
+import { characters, getAssessment, getCharacter, getMistakes, getScore, isLost, isQueueMistake, motionLength, queueX, queueY, scenario } from '../game/state.js'
 
 // Setiap karakter punya dua potongan gambar untuk posisi diam dan berjalan.
 const spriteBoxes = {
@@ -125,7 +125,7 @@ function StreetActors({ session, walking, direction }) {
   const { status } = progress
   if (phase === 'startStop') {
     const boarding = status === 'boarding'
-    return <Actor id={characterId} x={boarding ? 73 : 20 + progress.position * 12.35} y={boarding ? 69 : 81}
+    return <Actor id={characterId} x={boarding ? 73 : progress.x} y={boarding ? 69 : progress.y}
       walking={walking || boarding} facingLeft={direction < 0 && !boarding} hidden={boarding} label="Kamu"
     />
   }
@@ -142,8 +142,8 @@ function StreetActors({ session, walking, direction }) {
             y={done ? 69 : 77.5 + (index - departed) * 1.9} size={22}
             hidden={done} walking={['arrivingBus', 'waiting'].includes(status)} />
         })}
-        <Actor id={characterId} x={boarding ? 70 : inLine ? 63 - progress.ahead * 8 : 30}
-          y={boarding ? 69 : 84} walking={inLine && status !== 'ready'} hidden={boarding} label="Kamu" />
+        <Actor id={characterId} x={boarding ? 70 : inLine ? queueX(progress.ahead) : progress.x}
+          y={boarding ? 69 : inLine ? queueY : progress.y} walking={walking || (inLine && status !== 'ready')} facingLeft={direction < 0 && !inLine} hidden={boarding} label="Kamu" />
       </>
     )
   }
@@ -200,7 +200,7 @@ export function CabinScene({ session, onRing }) {
       </TimedLayer>
       <Actor id={session.characterId} x={50} y={89} size={29} label="Kamu" className={travelling ? 'actor--riding' : ''} />
       <Actor id="commuter" x={65} y={87.5} size={25} className={travelling ? 'actor--riding' : ''} />
-      <button type="button" className={'bell-button bell-button--' + status} aria-label="Bel bus" disabled={status === 'braking'} onClick={onRing}>
+      <button type="button" className={'bell-button bell-button--' + status} aria-label="Bel bus" onClick={onRing}>
         <span className="bell-art" aria-hidden="true" />
       </button>
       {status === 'braking' && <span className="cabin-event">Bel berbunyi · Bus mengerem</span>}
@@ -224,18 +224,40 @@ export function TransferScene() {
   )
 }
 
+const lostReasons = {
+  antre: 'Kamu terlalu sering mencoba menyerobot antrean saat naik bus. Ingat, mengantre dengan tertib membuat perjalanan jadi aman dan nyaman untuk semua penumpang.',
+  bel: 'Kamu terlalu sering menekan tombol bel sebelum bus mendekati halte tujuan. Tekan bel satu kali saja saat nama halte tujuanmu sudah muncul di layar informasi bus.',
+}
+const winTexts = {
+  3: ['Luar Biasa! Penumpang Teladan!', 'Kamu berhasil mengantre dengan sangat tertib dan menekan bel tepat waktu di halte tujuan. Terus pertahankan budaya tertib ini saat naik bus listrik di dunia nyata, ya!'],
+  2: ['Hebat! Kamu Sampai di Tujuan!', 'Kamu sudah cukup paham alur naik bus listrik, meskipun sempat melakukan sedikit kesalahan saat mengantre atau menekan bel. Yuk, coba lagi untuk meraih 3 bintang sempurna!'],
+  1: ['Sampai Juga di Tujuan!', 'Kamu tiba, tapi masih sering kurang tertib saat mengantre atau menekan bel. Yuk, coba lagi dengan lebih sabar!'],
+}
+
 export function ResultScene({ session }) {
   const { queue, route, bell, stars } = getAssessment(session)
+  if (isLost(session)) {
+    return (
+      <div className="scene result-scene">
+        <div className="result-banner result-banner--lost">Yah, Kamu Kalah!</div>
+        <Actor id={session.characterId} x={19} y={82} size={46} label={getCharacter(session.characterId).name} />
+        <div className="result-board info-panel">
+          <strong className="result-score">Skor Akhir: {getScore(session)}</strong>
+          <p className="result-message">{lostReasons[isQueueMistake(getMistakes(session).at(-1)) ? 'antre' : 'bel']}</p>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="scene result-scene">
-      <div className="result-banner">Perjalanan Selesai!</div>
+      <div className="result-banner">{winTexts[stars][0]}</div>
       <Actor id={session.characterId} x={19} y={82} size={46} label={getCharacter(session.characterId).name} className="actor--celebrate" />
       <div className="result-board info-panel">
-        <h2>Penilaian Perjalanan</h2>
-        <span className="result-stars" role="img" aria-label={stars + ' dari 5 bintang'}>
-          {Array.from({ length: 5 }, (_, index) => <span className={index < stars ? 'star--won' : ''} key={index}>{index < stars ? '★' : '☆'}</span>)}
+        <span className="result-stars" role="img" aria-label={stars + ' dari 3 bintang'}>
+          {Array.from({ length: 3 }, (_, index) => <span className={index < stars ? 'star--won' : ''} key={index}>{index < stars ? '★' : '☆'}</span>)}
         </span>
         <strong className="result-score">Skor Akhir: {getScore(session)}</strong>
+        <p className="result-message">{winTexts[stars][1]}</p>
         <dl className="result-marks">
           <div><dt>Ketertiban Antrean</dt><dd>{queue}%</dd></div>
           <div><dt>Tepat Rute</dt><dd>{route}%</dd></div>

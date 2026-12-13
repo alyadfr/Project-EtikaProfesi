@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { art, preload } from './assets/art.js'
-import { characters, getCharacter, getScore, isRide, scenes } from './game/state.js'
+import { characters, getCharacter, getMistakes, getScore, isLost, isRide, scenes } from './game/state.js'
 import { CabinScene, CharacterScene, HomeScene, ResultScene, RouteStrip, StreetScene, TransferScene } from './components/Scenes.jsx'
 import { useGame } from './game/useGame.js'
 import Dialog from './components/Dialog.jsx'
-import { getInstruction, getStageAction } from './game/instructions.js'
+import { getInstruction, getStageAction, popups } from './game/instructions.js'
 import './App.css'
 
 function GameScene({ session, walking, direction, dispatch }) {
@@ -32,13 +32,15 @@ function App() {
   const [preparing, setPreparing] = useState('')
   const [assetMessage, setAssetMessage] = useState('')
   const [movement, setMovement] = useState({ walking: false, direction: 1 })
+  const canWalk = (name) => name === 'startStop' || name === 'queueSecond'
   const walkEnd = useRef(null)
   const heading = useRef(null)
   const visualLock = useRef(false)
   const session = screen === 'playing' ? active : screen === 'result' ? last : null
   const phase = session?.phase
-  const title = session ? scenes[phase].title : screen === 'characters' ? 'Pilih Karakter' : 'FlowBus'
+  const title = session ? (phase === 'result' && isLost(session) ? 'Kalah' : scenes[phase].title) : screen === 'characters' ? 'Pilih Karakter' : 'FlowBus'
   const cabin = isRide(phase)
+  const mistakes = screen === 'playing' && session ? getMistakes(session) : []
   const busyAction = busy || Boolean(preparing)
 
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [screen, phase])
@@ -75,12 +77,13 @@ function App() {
     else void withArt('route', () => begin(selected))
   }
 
-  function walk(direction) {
+  function walk(dx, dy) {
     if (busyAction || active?.paused || active?.progress?.status === 'boarding') return
+    const direction = dx || movement.direction
     setMovement({ direction, walking: true })
     clearTimeout(walkEnd.current)
     walkEnd.current = setTimeout(() => setMovement({ direction, walking: false }), 370)
-    void dispatch({ type: 'move', direction })
+    void dispatch({ type: 'move', dx, dy })
   }
 
   function cycle(direction) {
@@ -91,12 +94,12 @@ function App() {
   function handleKey(event) {
     if (dialog || active?.paused || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.key === 'Escape' && screen === 'playing') void dispatch({ type: 'pause' })
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    if (screen !== 'characters' && phase !== 'startStop') return
+    const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
+    if (!move) return
+    if (screen === 'characters' ? !move[0] : !canWalk(phase)) return
     event.preventDefault()
-    const direction = event.key === 'ArrowLeft' ? -1 : 1
-    if (screen === 'characters') cycle(direction)
-    else walk(direction)
+    if (screen === 'characters') cycle(move[0])
+    else walk(...move)
   }
 
   return (
@@ -106,6 +109,7 @@ function App() {
       >
         <div className={'visual' + (cabin ? ' visual--cabin' : '')}>
           <div className="backdrop backdrop--city" />
+          {mistakes.length > 0 && <p className="popup" role="alert" key={mistakes.length}>{popups[mistakes.at(-1)]}</p>}
           {session && <div className="backdrop backdrop--cabin" />}
           {session ? (
             <>
@@ -159,9 +163,11 @@ function App() {
               <p>{state.message || getInstruction(session)}</p>
             </div>
             <div className="action-row">
-              {phase === 'startStop' && <>
-                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke kiri" disabled={session.progress.status === 'boarding'} onClick={() => walk(-1)}>←</button>
-                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke kanan" disabled={session.progress.status === 'boarding'} onClick={() => walk(1)}>→</button>
+              {canWalk(phase) && <>
+                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke kiri" disabled={session.progress.status === 'boarding'} onClick={() => walk(-1, 0)}>←</button>
+                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke atas" disabled={session.progress.status === 'boarding'} onClick={() => walk(0, -1)}>↑</button>
+                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke bawah" disabled={session.progress.status === 'boarding'} onClick={() => walk(0, 1)}>↓</button>
+                <button className="game-button arrow-button" type="button" aria-label="Berjalan ke kanan" disabled={session.progress.status === 'boarding'} onClick={() => walk(1, 0)}>→</button>
               </>}
               <StageButton button={getStageAction(session)} dispatch={dispatch} busy={busyAction} />
             </div>
@@ -169,7 +175,7 @@ function App() {
         )}
         {screen === 'result' && (
           <div className="control-dock control-dock--result">
-            <p className="result-caption">K6 → Lapangan Merdeka → K5 → Tembung</p>
+            <p className="result-caption">{isLost(session) ? 'Ayo coba lagi dengan lebih tertib.' : 'K6 → Lapangan Merdeka → K5 → Tembung'}</p>
             <div className="action-row">
               <button className="game-button" type="button" onClick={chooseCharacter}>Main Lagi</button>
               <button className="game-button game-button--muted" type="button" onClick={() => show('home')}>Beranda</button>
@@ -186,10 +192,11 @@ function App() {
       {dialog === 'help' && (
         <Dialog title="Petunjuk Perjalanan" onClose={() => setDialog('')}>
           <ol className="help-steps">
-            <li>Pilih karakter. Berjalan ke pintu depan ketika K6 berhenti di Halte Awal.</li>
+            <li>Modal skormu 100. Menyerobot −25, salah tekan bel −20, setiap kali. Skor 0 berarti kalah.</li>
+            <li>Pilih karakter. Gunakan tombol panah ke pintu depan ketika K6 berhenti di Halte Awal.</li>
             <li>Tunggu sampai bus mendekati Lapangan Merdeka, tekan bel, lalu turun setelah pintu terbuka.</li>
             <li>Baca informasi transit. Tunggu K5 merapat, lalu pilih <strong>Antre</strong>.</li>
-            <li>Biarkan penumpang di depan masuk lebih dulu. Naik lewat Pintu 3 ketika tiba giliranmu.</li>
+            <li>Jangan melewati penumpang yang antre. Biarkan mereka masuk lebih dulu. Naik lewat Pintu 3 ketika tiba giliranmu.</li>
             <li>Tekan bel menjelang Tembung, turun dengan tertib, lalu lihat penilaian.</li>
           </ol>
           <div className="action-row"><button className="game-button" type="button" onClick={() => setDialog('')}>Tutup</button></div>
